@@ -37,6 +37,19 @@ export function escolhaPorNumero(texto) {
   return m ? (m[1] === '1' ? 'ia' : 'humano') : null;
 }
 
+// Cliente que votou "aguardar a equipe" e depois mudou o voto (WhatsApp deixa trocar): olha os votos/números do cliente
+// (mais antigo primeiro, com tipo e ts) e diz se o ÚLTIMO é "ia" e qual o ts do primeiro voto, para reler a conversa dali.
+export function mudouVotoParaIA(msgs) {
+  let ultima = null, primeiroTs = null;
+  for (const m of msgs) {
+    const x = m.tipo === 'voto' ? escolhaPorVoto(m.texto) : m.tipo === 'texto' ? escolhaPorNumero(m.texto) : null;
+    if (!x) continue;
+    if (primeiroTs === null) primeiroTs = m.ts;
+    ultima = x;
+  }
+  return ultima === 'ia' ? { primeiroTs } : null;
+}
+
 // texto da opção votada ("1 - ...") -> 'ia' | 'humano'
 export const escolhaPorVoto = (opcao) => escolhaPorNumero(String(opcao || '').split(' - ')[0]);
 

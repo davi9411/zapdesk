@@ -29,7 +29,7 @@ import { abrirDb, normEtiqueta } from './armazenamento/db.mjs';
 import { promptCliente, promptRespostaDavi, promptComandoDavi, promptFicha } from './agente/prompts.mjs';
 import { criarTrava, termoProibido, promptReescrita } from './agente/travas.mjs';
 import { limparTextoCliente, caminhosNegados } from './agente/protecao.mjs';
-import { OPCOES_ORIGEM, PERGUNTA_ORIGEM, ehVotoOrigem, OPCOES_ESCOLHA, PERGUNTA_ESCOLHA, OPCOES_NOTA, PEDIDO_NOTA, notaDoVoto, perguntaEnquete, corpoEnquete, escolhaPorNumero, escolhaPorVoto } from './conector/enquete.mjs';
+import { OPCOES_ORIGEM, PERGUNTA_ORIGEM, ehVotoOrigem, OPCOES_ESCOLHA, PERGUNTA_ESCOLHA, OPCOES_NOTA, PEDIDO_NOTA, notaDoVoto, perguntaEnquete, corpoEnquete, escolhaPorNumero, escolhaPorVoto, mudouVotoParaIA } from './conector/enquete.mjs';
 import { cartao } from './notificador/cartao.mjs';
 import { WIN, processoVivo, python, claudeExe } from './sistema.mjs';
 import { aberto, textoRetorno } from './regras/horario.mjs';
@@ -1239,7 +1239,16 @@ async function ciclo() {
       if (ehPessoal(cfg, c.chat)) continue; // contato pessoal ou de outro robô: o agente não entra
       if (silenciada(db, c.chat)) { estadoChat(c.chat); db.prepare('UPDATE agente_chat SET ultimo_ts = ? WHERE chat = ?').run(c.ult, c.chat); continue; } // silenciada pelo painel
       // o cliente preferiu aguardar uma pessoa: o agente não responde por 3 dias (o caso já foi para a equipe)
-      const est = estadoChat(c.chat);
+      let est = estadoChat(c.chat);
+      // trocou o voto da enquete (votou 2 e depois 1): vale o último voto; o agente volta a atender e relê a conversa desde o primeiro voto
+      if (est.escolha === 'humano' && agora() - est.prefere_humano_ts < 7200) {
+        const mv = mudouVotoParaIA(db.prepare("SELECT tipo, texto, ts FROM msgs WHERE chat = ? AND meu = 0 AND ts >= ? AND tipo IN ('voto', 'texto') ORDER BY ts").all(c.chat, est.prefere_humano_ts - 900));
+        if (mv) {
+          db.prepare("UPDATE agente_chat SET escolha = NULL, escolha_pendente = 1, prefere_humano_ts = 0, ultimo_ts = ? WHERE chat = ?").run(mv.primeiroTs - 1, c.chat);
+          log(`${c.chat}: cliente trocou o voto para o pré-atendimento do Dante`);
+          est = estadoChat(c.chat);
+        }
+      }
       if (est.escolha === 'humano' && agora() - est.prefere_humano_ts < 3 * 86400) {
         // o cliente escolheu aguardar a equipe: o agente não responde, mas o dono é avisado (com sugestão ou a decisão) quando
         // ele escreve e fica sem resposta. Só marca como lido depois do aviso ou se alguém já respondeu.

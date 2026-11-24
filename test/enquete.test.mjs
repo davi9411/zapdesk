@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac, createCipheriv, createHash, randomBytes } from 'node:crypto';
 import { proto } from '@whiskeysockets/baileys';
-import { escolhaPorNumero, escolhaPorVoto, opcoesVotadas, decifrarVoto, OPCOES_ESCOLHA } from '../src/conector/enquete.mjs';
+import { escolhaPorNumero, escolhaPorVoto, mudouVotoParaIA, opcoesVotadas, decifrarVoto, OPCOES_ESCOLHA } from '../src/conector/enquete.mjs';
 import { planoEnvio } from '../src/canais/fila.mjs';
 import { classificar } from '../src/conector/mensagens.mjs';
 
@@ -50,4 +50,13 @@ test('enquete numa mensagem só: cabeçalho, texto e aviso na pergunta, até 255
   assert.deepEqual(OPCOES_NOTA.map(notaDoVoto), [0, 1, 2, 3, 4, 5]);
   assert.equal(notaDoVoto('1 - Seguir com o atendimento agora'), null);
   assert.equal(escolhaPorVoto('Nota 1'), null);
+});
+
+test('cliente que troca o voto: vale o último (2, depois 1 e 1)', () => {
+  const v = (n, ts) => ({ tipo: 'voto', texto: n === 1 ? '1 - Seguir com o pré-atendimento do Dante' : '2 - Aguardar o retorno da equipe DS Trade', ts });
+  assert.deepEqual(mudouVotoParaIA([v(2, 100), v(1, 101), v(1, 102)]), { primeiroTs: 100 });
+  assert.deepEqual(mudouVotoParaIA([v(2, 100), { tipo: 'texto', texto: '1', ts: 105 }]), { primeiroTs: 100 });
+  assert.equal(mudouVotoParaIA([v(1, 100), v(2, 101)]), null); // o último é aguardar a equipe
+  assert.equal(mudouVotoParaIA([v(2, 100), { tipo: 'texto', texto: 'quero um robô', ts: 101 }]), null);
+  assert.equal(mudouVotoParaIA([]), null);
 });
