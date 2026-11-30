@@ -2,7 +2,7 @@
 // Só envia o que estiver na fila "outbox", que é preenchida exclusivamente por "wa enviar" (comando explícito do usuário).
 import makeWASocket, * as B from '@whiskeysockets/baileys';
 import pino from 'pino';
-import { writeFileSync, mkdirSync, unlinkSync, readFileSync, existsSync, statSync } from 'node:fs';
+import { writeFileSync, appendFileSync, mkdirSync, unlinkSync, readFileSync, existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { PATHS, MAX_MIDIA_MB, garantirPastas, pidDeOutroBoot } from './config.mjs';
 import { abrirDb, normEtiqueta } from './armazenamento/db.mjs';
@@ -13,6 +13,7 @@ import { decifrarVoto, opcoesVotadas } from './conector/enquete.mjs';
 import { processoVivo } from './sistema.mjs';
 import { limparMidia } from './regras/limpeza.mjs';
 import { avaliarVigia, novoEstadoVigia, textoVigia } from './regras/vigia.mjs';
+import { LIMITES, avaliarConexao, destinoDoPreso, novoEstadoConexao, textoConexao } from './regras/conexao.mjs';
 import { lerConfigStatus, verificarStatusDoDia, audienciaDoBanco, AUDIENCIA_PADRAO } from './canais/status.mjs';
 
 const { useMultiFileAuthState, DisconnectReason, downloadMediaMessage, fetchLatestBaileysVersion, Browsers, jidNormalizedUser } = B;
@@ -255,6 +256,7 @@ const marcar = db.prepare(`UPDATE outbox SET status = ?, enviado_em = ?, erro = 
 const travar = db.prepare(`UPDATE outbox SET status = 'enviando' WHERE id = ? AND status = 'pendente'`);
 let conectado = false;
 let enviando = false;
+let enviandoDesde = 0;
 
 // ---------- digitando ----------
 // Assinar a presença de um contato não deixa o número "online" (o celular continua com as notificações);
@@ -312,10 +314,11 @@ async function processarFila() {
       const av = avaliarItem(it, agora, ATRASO_MAX_S);
       if (av.acao === 'atrasada') { marcar.run('atrasada', null, av.erro, it.id); continue; }
       if (travar.run(it.id).changes !== 1) continue;
+      enviandoDesde = Date.now();
       try { await enviarItem(it); marcar.run('enviada', Math.floor(Date.now() / 1000), null, it.id); log(`enviado #${it.id}`); }
       catch (e) { marcar.run('falhou', null, e.message, it.id); log(`falha ao enviar #${it.id}: ${e.message}`); }
     }
-  } finally { enviando = false; }
+  } finally { enviando = false; enviandoDesde = 0; }
 }
 setInterval(() => processarFila().catch((e) => log('erro na fila', e.message)), 5000);
 
@@ -362,6 +365,70 @@ async function conferirStatus() {
 }
 setInterval(() => conferirStatus().catch((e) => log('erro no status', e.message)), 60_000);
 
+// ---------- proteção contra queda (src/regras/conexao.mjs, proteção contra queda) ----------
+// Só liga com WA_CONEXAO_VIGIA=1. Reiniciar = sair com erro: o Docker (restart: unless-stopped) sobe de novo.
+const VIGIA_CONEXAO = process.env.WA_CONEXAO_VIGIA === '1';
+const ARQ_CONEXAO = join(PATHS.data, 'conexao.json');
+const NOME_AVISO = process.env.WA_ALERTA_NOME || 'WhatsApp';
+const limites = { ...LIMITES };
+for (const [chave, env] of [['presoMin', 'WA_PRESO_MIN'], ['desconectadoMin', 'WA_DESCONECTADO_MIN'], ['silencioMin', 'WA_SILENCIO_MIN'], ['carenciaMin', 'WA_CARENCIA_MIN']]) {
+  if (Number(process.env[env]) > 0) limites[chave] = Number(process.env[env]);
+}
+let guardado = {};
+try { guardado = JSON.parse(readFileSync(ARQ_CONEXAO, 'utf8')); } catch {}
+const estadoConexao = { ...novoEstadoConexao(), ...guardado.estado };
+let ultimoRecebido = guardado.ultimoRecebido || Date.now();
+let deslogadoAvisadoEm = guardado.deslogadoAvisadoEm || 0;
+let desconectadoDesde = Date.now();
+const guardarConexao = () => {
+  try { writeFileSync(ARQ_CONEXAO, JSON.stringify({ estado: estadoConexao, ultimoRecebido, deslogadoAvisadoEm, conectado, verificadoEm: Date.now() })); }
+  catch (e) { log('não consegui gravar conexao.json', e.message); }
+};
+// O aviso fica sempre em alertas.log; sai também por webhook (e-mail ou n8n, funciona com o WhatsApp fora) e por
+// WhatsApp quando há conexão. Endereço e números só por variável de ambiente.
+async function alertar(texto) {
+  log(`alerta de conexão: ${texto}`);
+  try { appendFileSync(join(PATHS.data, 'alertas.log'), `${new Date().toISOString()} ${texto}\n`); } catch {}
+  const url = process.env.WA_ALERTA_WEBHOOK;
+  if (url) {
+    try {
+      const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ texto }), signal: AbortSignal.timeout(10_000) });
+      if (!r.ok) log(`alerta por webhook falhou: ${r.status}`);
+    } catch (e) { log('alerta por webhook falhou', e.message); }
+  }
+  if (conectado) {
+    let numeros = process.env.WA_ALERTA_NUMEROS || '';
+    if (!numeros) { try { numeros = String(JSON.parse(readFileSync(join(PATHS.data, 'agente.json'), 'utf8')).davi || ''); } catch {} }
+    for (const n of numeros.split(',').map((x) => x.replace(/\D/g, '')).filter(Boolean)) {
+      try { await sock.sendMessage(`${n}@s.whatsapp.net`, { text: texto }); } catch (e) { log('alerta por WhatsApp falhou', e.message); }
+    }
+  }
+}
+// Quem estava em "enviando" quando o leitor parou: confere na conversa; nunca reenvia sozinho.
+function resolverPresos() {
+  const apareceu = db.prepare("SELECT 1 FROM msgs WHERE chat = ? AND meu = 1 AND ts >= ? AND TRIM(COALESCE(texto, '')) = TRIM(?) LIMIT 1");
+  for (const it of db.prepare("SELECT id, chat, texto, criado FROM outbox WHERE status = 'enviando'").all()) {
+    const d = destinoDoPreso(Boolean(it.texto && apareceu.get(it.chat, it.criado - 60, it.texto)));
+    marcar.run(d.status, d.status === 'enviada' ? Math.floor(Date.now() / 1000) : null, d.erro, it.id);
+    log(`envio #${it.id} estava preso: ${d.status}`);
+  }
+}
+let vigiandoConexao = false;
+async function vigiarConexao() {
+  if (vigiandoConexao) return;
+  vigiandoConexao = true;
+  try {
+    const r = avaliarConexao(estadoConexao, { agoraMs: Date.now(), conectado, desconectadoDesdeMs: desconectadoDesde, enviandoDesdeMs: enviandoDesde, ultimoRecebidoMs: ultimoRecebido }, limites);
+    guardarConexao();
+    if (r.aviso) await alertar(textoConexao(NOME_AVISO, r));
+    if (r.reiniciar) { log(`proteção de conexão: reiniciando (${r.motivo})`); setTimeout(() => sair(1), 500); }
+  } finally { vigiandoConexao = false; }
+}
+if (VIGIA_CONEXAO) {
+  resolverPresos();
+  setInterval(() => vigiarConexao().catch((e) => log('erro na proteção de conexão', e.message)), 30_000);
+}
+
 // ---------- conexão ----------
 let tentativas = 0;
 async function conectar() {
@@ -378,7 +445,7 @@ async function conectar() {
 
   sock.ev.on('connection.update', ({ connection, lastDisconnect }) => {
     if (connection === 'open') {
-      tentativas = 0; conectado = true; log('conectado');
+      tentativas = 0; conectado = true; desconectadoDesde = 0; log('conectado');
       // Primeira vez com etiquetas (ou arquivo "resync-etiquetas"): baixa do zero as coleções onde ficam
       // etiquetas e contatos da agenda. Sem a versão salva, o WhatsApp manda o retrato completo (snapshot).
       const ARQ_RESYNC = join(PATHS.data, 'resync-etiquetas');
@@ -396,8 +463,17 @@ async function conectar() {
     }
     if (connection === 'close') {
       conectado = false;
+      desconectadoDesde ||= Date.now();
       const cod = lastDisconnect?.error?.output?.statusCode;
-      if (cod === DisconnectReason.loggedOut) { log('sessão desconectada pelo celular. Rode "wa parear" de novo.'); sair(1); return; }
+      if (cod === DisconnectReason.loggedOut) {
+        log('sessão desconectada pelo celular. Rode "wa parear" de novo.');
+        // avisa na hora, no máximo uma vez por hora (o Docker reinicia o leitor em seguida)
+        if (VIGIA_CONEXAO && Date.now() - deslogadoAvisadoEm >= 3_600_000) {
+          deslogadoAvisadoEm = Date.now(); guardarConexao();
+          alertar(textoConexao(NOME_AVISO, { aviso: 'caiu', motivo: 'deslogado', min: 0 })).finally(() => sair(1));
+        } else sair(1);
+        return;
+      }
       const espera = Math.min(60, 2 ** Math.min(tentativas++, 6));
       log(`conexão caiu (${cod}); tentando em ${espera}s`);
       setTimeout(() => conectar().catch((e) => log('erro ao reconectar', e.message)), espera * 1000);
@@ -405,6 +481,7 @@ async function conectar() {
   });
 
   sock.ev.on('messages.upsert', async ({ messages, type }) => {
+    ultimoRecebido = Date.now();
     for (const m of messages) {
       try {
         if (m.key?.remoteJid === 'status@broadcast' && m.key.fromMe) log(`status nosso recebido de volta (id ${m.key.id})`); // diagnóstico

@@ -31,6 +31,9 @@ $cmdServico = Join-Path $Dados 'servico.cmd'
 @"
 @echo off
 set "WA_DATA=$Dados"
+set "WA_CONEXAO_VIGIA=1"
+set "WA_ALERTA_NOME=Zapdesk"
+set "WA_PRESO_MIN=5"
 cd /d "$Dados"
 echo [%date% %time%] partida (usuario %USERNAME%) >> "$logServico"
 "$node" --no-warnings "$listener" >> "$logServico" 2>&1

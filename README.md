@@ -99,6 +99,7 @@ fila `outbox` (mensagens) ou `acoes` (etiquetas) e o listener executa.
 | `src/agente/` | prompts do modelo, trava final de termos proibidos e comandos falados |
 | `src/sistema.mjs` | diferenças entre Windows e Linux (processo vivo, Python, Claude Code) |
 | `tools/instalar-servico.ps1` | tarefas agendadas `wa-leitor` e `wa-agente` |
+| `src/regras/conexao.mjs` | proteção contra queda (`WA_CONEXAO_VIGIA=1`): reinicia o leitor com envio preso, sem conexão ou sem receber nada no expediente; avisa se persistir e nunca reenvia sem conferir |
 
 Os três processos ficam na raiz de `src/` e só orquestram; a lógica testável fica nas pastas.
 
