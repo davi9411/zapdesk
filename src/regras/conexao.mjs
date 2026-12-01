@@ -69,10 +69,20 @@ const DESCRICAO = {
   deslogado: 'desconectado pelo celular (precisa parear de novo)',
 };
 
-export function textoConexao(nome, { aviso, motivo, min }) {
+// Vigia externo (healthchecks.io ou parecido): recebe um sinal enquanto está tudo bem e "/fail" quando há problema.
+// Se os sinais param (máquina desligada, sem internet), o próprio serviço avisa por e-mail, sem depender do WhatsApp.
+// null = não mandar nada agora (queda curta, ainda dentro do limite).
+export function urlDoSinal(base, { conectado, motivo }) {
+  if (!base) return null;
+  if (motivo) return `${base.replace(/\/+$/, '')}/fail`;
+  return conectado ? base : null;
+}
+
+export function textoConexao(nome, { aviso, motivo, min, erro }) {
+  const codigo = erro ? ` (último erro: ${erro})` : '';
   if (aviso === 'voltou') return `✅ ${nome}: o WhatsApp voltou (problema por cerca de ${min} min). Confira no celular o que chegou nesse intervalo.`;
   if (motivo === 'deslogado') return `🚨 ${nome}: o WhatsApp foi ${DESCRICAO.deslogado}.`;
-  return `🚨 ${nome}: o leitor está ${DESCRICAO[motivo] || motivo} há cerca de ${min} min e o reinício automático não resolveu.${aviso === 'lembrete' ? ' Continua assim.' : ''}`;
+  return `🚨 ${nome}: o leitor está ${DESCRICAO[motivo] || motivo} há cerca de ${min} min e o reinício automático não resolveu${codigo}.${aviso === 'lembrete' ? ' Continua assim.' : ''}`;
 }
 
 // Itens que ficaram em "enviando" quando o leitor parou: só viram "enviada" se a mensagem aparece na conversa.

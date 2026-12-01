@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { avaliarConexao, destinoDoPreso, inicioDoExpediente, novoEstadoConexao, problemaDe, textoConexao } from '../src/regras/conexao.mjs';
+import { avaliarConexao, destinoDoPreso, inicioDoExpediente, novoEstadoConexao, problemaDe, textoConexao, urlDoSinal } from '../src/regras/conexao.mjs';
 
 const sp = (iso) => Date.parse(`${iso}-03:00`);
 const MIN = 60_000;
@@ -64,4 +64,12 @@ test('mensagem presa nunca é reenviada sozinha; textos dos avisos', () => {
   assert.equal(destinoDoPreso(false).status, 'falhou');
   assert.match(textoConexao('WhatsApp da Teca', { aviso: 'caiu', motivo: 'silencio', min: 10 }), /sem receber/);
   assert.match(textoConexao('WhatsApp da Teca', { aviso: 'caiu', motivo: 'deslogado', min: 0 }), /parear/);
+});
+
+test('vigia externo: sinal enquanto está bem, "/fail" com problema, nada numa queda curta; erro aparece no aviso', () => {
+  assert.equal(urlDoSinal('', { conectado: true, motivo: null }), null);
+  assert.equal(urlDoSinal('https://x/abc', { conectado: true, motivo: null }), 'https://x/abc');
+  assert.equal(urlDoSinal('https://x/abc/', { conectado: false, motivo: 'desconectado' }), 'https://x/abc/fail');
+  assert.equal(urlDoSinal('https://x/abc', { conectado: false, motivo: null }), null);
+  assert.match(textoConexao('W', { aviso: 'caiu', motivo: 'desconectado', min: 10, erro: 405 }), /último erro: 405/);
 });

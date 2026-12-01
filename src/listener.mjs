@@ -14,7 +14,8 @@ import { decifrarVoto, opcoesVotadas } from './conector/enquete.mjs';
 import { processoVivo } from './sistema.mjs';
 import { limparMidia } from './regras/limpeza.mjs';
 import { avaliarVigia, novoEstadoVigia, textoVigia } from './regras/vigia.mjs';
-import { LIMITES, avaliarConexao, destinoDoPreso, novoEstadoConexao, textoConexao } from './regras/conexao.mjs';
+import { execFile } from 'node:child_process';
+import { LIMITES, avaliarConexao, destinoDoPreso, novoEstadoConexao, textoConexao, urlDoSinal } from './regras/conexao.mjs';
 import { lerConfigStatus, verificarStatusDoDia, audienciaDoBanco, AUDIENCIA_PADRAO } from './canais/status.mjs';
 
 const { useMultiFileAuthState, DisconnectReason, downloadMediaMessage, Browsers, jidNormalizedUser } = B;
@@ -381,8 +382,10 @@ const estadoConexao = { ...novoEstadoConexao(), ...guardado.estado };
 let ultimoRecebido = guardado.ultimoRecebido || Date.now();
 let deslogadoAvisadoEm = guardado.deslogadoAvisadoEm || 0;
 let desconectadoDesde = Date.now();
+let ultimoErroConexao = guardado.ultimoErro || null;
+let ultimoSinal = 0;
 const guardarConexao = () => {
-  try { writeFileSync(ARQ_CONEXAO, JSON.stringify({ estado: estadoConexao, ultimoRecebido, deslogadoAvisadoEm, conectado, verificadoEm: Date.now() })); }
+  try { writeFileSync(ARQ_CONEXAO, JSON.stringify({ estado: estadoConexao, ultimoRecebido, deslogadoAvisadoEm, ultimoErro: ultimoErroConexao, conectado, verificadoEm: Date.now() })); }
   catch (e) { log('não consegui gravar conexao.json', e.message); }
 };
 // O aviso fica sempre em alertas.log; sai também por webhook (e-mail ou n8n, funciona com o WhatsApp fora) e por
@@ -396,6 +399,11 @@ async function alertar(texto) {
       const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ texto }), signal: AbortSignal.timeout(10_000) });
       if (!r.ok) log(`alerta por webhook falhou: ${r.status}`);
     } catch (e) { log('alerta por webhook falhou', e.message); }
+  }
+  // no Windows, uma janela na tela do computador (vale mesmo com o WhatsApp fora)
+  if (process.platform === 'win32') {
+    try { execFile('msg', ['*', '/TIME:3600', texto], { windowsHide: true }, (e) => { if (e) log('alerta na tela falhou', e.message); }); }
+    catch (e) { log('alerta na tela falhou', e.message); }
   }
   if (conectado) {
     let numeros = process.env.WA_ALERTA_NUMEROS || '';
@@ -421,7 +429,12 @@ async function vigiarConexao() {
   try {
     const r = avaliarConexao(estadoConexao, { agoraMs: Date.now(), conectado, desconectadoDesdeMs: desconectadoDesde, enviandoDesdeMs: enviandoDesde, ultimoRecebidoMs: ultimoRecebido }, limites);
     guardarConexao();
-    if (r.aviso) await alertar(textoConexao(NOME_AVISO, r));
+    if (r.aviso) await alertar(textoConexao(NOME_AVISO, { ...r, erro: r.aviso === 'voltou' ? null : ultimoErroConexao }));
+    const sinal = urlDoSinal(process.env.WA_PING_URL, { conectado, motivo: r.motivo });
+    if (sinal && Date.now() - ultimoSinal >= 300_000) {
+      ultimoSinal = Date.now();
+      try { await fetch(sinal, { signal: AbortSignal.timeout(10_000) }); } catch (e) { log('sinal ao vigia externo falhou', e.message); }
+    }
     if (r.reiniciar) { log(`proteção de conexão: reiniciando (${r.motivo})`); setTimeout(() => sair(1), 500); }
   } finally { vigiandoConexao = false; }
 }
@@ -466,6 +479,7 @@ async function conectar() {
       conectado = false;
       desconectadoDesde ||= Date.now();
       const cod = lastDisconnect?.error?.output?.statusCode;
+      ultimoErroConexao = cod || null;
       if (cod === DisconnectReason.loggedOut) {
         log('sessão desconectada pelo celular. Rode "wa parear" de novo.');
         // avisa na hora, no máximo uma vez por hora (o Docker reinicia o leitor em seguida)
