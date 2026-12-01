@@ -1,6 +1,7 @@
 // Listener: recebe mensagens, grava no SQLite e baixa a mídia. Não marca "online" e não lê (sem visto azul).
 // Só envia o que estiver na fila "outbox", que é preenchida exclusivamente por "wa enviar" (comando explícito do usuário).
 import makeWASocket, * as B from '@whiskeysockets/baileys';
+import { versaoWhatsApp } from './conector/versao.mjs';
 import pino from 'pino';
 import { writeFileSync, appendFileSync, mkdirSync, unlinkSync, readFileSync, existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
@@ -16,7 +17,7 @@ import { avaliarVigia, novoEstadoVigia, textoVigia } from './regras/vigia.mjs';
 import { LIMITES, avaliarConexao, destinoDoPreso, novoEstadoConexao, textoConexao } from './regras/conexao.mjs';
 import { lerConfigStatus, verificarStatusDoDia, audienciaDoBanco, AUDIENCIA_PADRAO } from './canais/status.mjs';
 
-const { useMultiFileAuthState, DisconnectReason, downloadMediaMessage, fetchLatestBaileysVersion, Browsers, jidNormalizedUser } = B;
+const { useMultiFileAuthState, DisconnectReason, downloadMediaMessage, Browsers, jidNormalizedUser } = B;
 
 garantirPastas();
 const db = abrirDb();
@@ -433,7 +434,7 @@ if (VIGIA_CONEXAO) {
 let tentativas = 0;
 async function conectar() {
   const { state, saveCreds } = await useMultiFileAuthState(PATHS.auth);
-  const { version } = await fetchLatestBaileysVersion().catch(() => ({ version: undefined }));
+  const version = await versaoWhatsApp(B);
   sock = makeWASocket({
     version, auth: state, logger,
     browser: Browsers.windows('Chrome'),

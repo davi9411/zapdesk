@@ -1,10 +1,11 @@
 // Pareamento único por código de 8 dígitos (sem QR, sem dependência extra).
 // Uso: node src/parear.mjs 5511999999999
 import makeWASocket, * as B from '@whiskeysockets/baileys';
+import { versaoWhatsApp } from './conector/versao.mjs';
 import pino from 'pino';
 import { PATHS, garantirPastas } from './config.mjs';
 
-const { useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion, Browsers } = B;
+const { useMultiFileAuthState, DisconnectReason, Browsers } = B;
 const numero = (process.argv[2] || '').replace(/\D/g, '');
 if (numero.length < 10) {
   console.error('Informe o número com DDI+DDD, só dígitos. Ex.: wa parear 5511999999999');
@@ -18,7 +19,7 @@ let codigoPedido = false;
 async function iniciar() {
   const { state, saveCreds } = await useMultiFileAuthState(PATHS.auth);
   if (state.creds.registered) { console.log('Já pareado. Para parear de novo, apague a pasta:', PATHS.auth); process.exit(0); }
-  const { version } = await fetchLatestBaileysVersion().catch(() => ({ version: undefined }));
+  const version = await versaoWhatsApp(B);
   const sock = makeWASocket({
     version, auth: state, logger,
     browser: Browsers.windows('Chrome'),
