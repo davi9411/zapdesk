@@ -3,7 +3,7 @@
 export const LIMITES = {
   presoMin: 3,        // mensagem em "enviando"
   desconectadoMin: 5, // sem conexão
-  silencioMin: 120,   // sem receber nada, em horário comercial
+  silencioMin: 60,    // sem receber mensagem de ninguém (o eco dos nossos envios não conta), em horário comercial
   carenciaMin: 10,    // depois de reiniciar, tempo para voltar antes de avisar
   repetirMin: 60,     // novo reinício e lembrete enquanto continuar fora
 };
@@ -82,7 +82,11 @@ export function textoConexao(nome, { aviso, motivo, min, erro }) {
   const codigo = erro ? ` (último erro: ${erro})` : '';
   if (aviso === 'voltou') return `✅ ${nome}: o WhatsApp voltou (problema por cerca de ${min} min). Confira no celular o que chegou nesse intervalo.`;
   if (motivo === 'deslogado') return `🚨 ${nome}: o WhatsApp foi ${DESCRICAO.deslogado}.`;
-  return `🚨 ${nome}: o leitor está ${DESCRICAO[motivo] || motivo} há cerca de ${min} min e o reinício automático não resolveu${codigo}.${aviso === 'lembrete' ? ' Continua assim.' : ''}`;
+  // Silêncio que não passa com reinício (07/12/2026): o celular parou de reconhecer o aparelho. Só parear de novo resolve.
+  const dica = motivo === 'silencio'
+    ? ' Se o celular mostra o último acesso do aparelho parado, remova-o em Dispositivos conectados e pareie de novo (wa parear).'
+    : '';
+  return `🚨 ${nome}: o leitor está ${DESCRICAO[motivo] || motivo} há cerca de ${min} min e o reinício automático não resolveu${codigo}.${dica}${aviso === 'lembrete' ? ' Continua assim.' : ''}`;
 }
 
 // Itens que ficaram em "enviando" quando o leitor parou: só viram "enviada" se a mensagem aparece na conversa.

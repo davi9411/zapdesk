@@ -20,12 +20,14 @@ test('os três problemas e os limites', () => {
   assert.equal(problemaDe(base(SEG, { conectado: false, desconectadoDesdeMs: SEG - 5 * MIN })), 'desconectado');
   assert.equal(problemaDe(base(SEG, { enviandoDesdeMs: SEG - 2 * MIN })), null);
   assert.equal(problemaDe(base(SEG, { enviandoDesdeMs: SEG - 3 * MIN })), 'preso');
-  assert.equal(problemaDe(base(SEG, { ultimoRecebidoMs: SEG - 120 * MIN })), 'silencio');
+  assert.equal(problemaDe(base(SEG, { ultimoRecebidoMs: SEG - 59 * MIN })), null);
+  assert.equal(problemaDe(base(SEG, { ultimoRecebidoMs: SEG - 60 * MIN })), 'silencio');
 });
 
 test('silêncio da noite não vale: só contam os minutos desde as 8h', () => {
   const sexta = sp('2026-11-27T23:38:00');
-  assert.equal(problemaDe(base(sp('2026-11-30T09:00:00'), { ultimoRecebidoMs: sexta })), null);
+  assert.equal(problemaDe(base(sp('2026-11-30T08:59:00'), { ultimoRecebidoMs: sexta })), null);
+  assert.equal(problemaDe(base(sp('2026-11-30T09:00:00'), { ultimoRecebidoMs: sexta })), 'silencio');
   assert.equal(problemaDe(base(sp('2026-11-30T10:00:00'), { ultimoRecebidoMs: sexta })), 'silencio');
   assert.equal(problemaDe(base(sp('2026-11-28T15:00:00'), { ultimoRecebidoMs: sexta })), null);
 });
@@ -63,6 +65,8 @@ test('mensagem presa nunca é reenviada sozinha; textos dos avisos', () => {
   assert.equal(destinoDoPreso(true).status, 'enviada');
   assert.equal(destinoDoPreso(false).status, 'falhou');
   assert.match(textoConexao('WhatsApp da Teca', { aviso: 'caiu', motivo: 'silencio', min: 10 }), /sem receber/);
+  assert.match(textoConexao('WhatsApp da Teca', { aviso: 'caiu', motivo: 'silencio', min: 10 }), /pareie de novo/);
+  assert.doesNotMatch(textoConexao('X', { aviso: 'caiu', motivo: 'desconectado', min: 10 }), /pareie/);
   assert.match(textoConexao('WhatsApp da Teca', { aviso: 'caiu', motivo: 'deslogado', min: 0 }), /parear/);
 });
 

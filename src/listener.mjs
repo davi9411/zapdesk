@@ -496,7 +496,9 @@ async function conectar() {
   });
 
   sock.ev.on('messages.upsert', async ({ messages, type }) => {
-    ultimoRecebido = Date.now();
+    // Só conta como "recebido" o que veio de outra pessoa. O eco dos nossos envios também chega aqui, e contá-lo
+    // escondeu da proteção, em 07/12/2026, um leitor que enviava normalmente mas não recebia nada havia 16 h.
+    if (messages.some((m) => m.key && !m.key.fromMe && m.key.remoteJid !== 'status@broadcast')) ultimoRecebido = Date.now();
     for (const m of messages) {
       try {
         if (m.key?.remoteJid === 'status@broadcast' && m.key.fromMe) log(`status nosso recebido de volta (id ${m.key.id})`); // diagnóstico
