@@ -280,7 +280,7 @@ function reiniciar() {
 async function statusPostar() {
   const o = opcoes(resto);
   const arquivo = o._[0];
-  if (!arquivo || !existsSync(arquivo)) { console.error('Uso: wa status-postar <arquivo.jpg> [--legenda "..."] [--todos]'); process.exit(1); }
+  if (!arquivo || !existsSync(arquivo)) { console.error('Uso: wa status-postar <arquivo.jpg|.mp4> [--legenda "..."] [--todos]'); process.exit(1); }
   if (!pidVivo()) { console.error('Leitor desligado: o status só sai com ele ligado.'); process.exit(1); }
   const db = await abrir();
   // --teste: posta as variantes B, C, D e E (legenda "TESTE <letra>"), só para o próprio número, para descobrir qual o WhatsApp exibe

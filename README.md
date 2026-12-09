@@ -142,7 +142,7 @@ wa etiquetas                      # etiquetas e quem está em cada uma
 wa etiqueta <nome> <etiqueta> [--tirar]
 wa limpar --dias 7 [--max-gb 8] [--simular]   # apaga mídia antiga (texto e transcrições ficam)
 wa reiniciar                      # pede ao leitor para sair; a tarefa agendada o sobe de novo com o programa atualizado
-wa status-postar <arquivo.jpg> [--legenda "..."] [--para 55DDDNUMERO[,...]]   # status avulso; sem --para só o próprio número recebe
+wa status-postar <arquivo.jpg|.mp4> [--legenda "..."] [--para 55DDDNUMERO[,...]]   # status avulso; sem --para só o próprio número recebe
 ```
 
 ### Status diário com a imagem do brief

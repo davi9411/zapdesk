@@ -328,8 +328,9 @@ setInterval(() => processarFila().catch((e) => log('erro na fila', e.message)), 
 // Só age com <dados>\status.json ativo (ver src/canais/status.mjs). Um status por dia, dentro da janela configurada.
 const meuJid = () => (sock?.user?.id ? jidNormalizedUser(sock.user.id) : null);
 const meuLid = () => (sock?.user?.lid ? jidNormalizedUser(sock.user.lid) : null);
-const enviarStatus = async (buf, legenda, jids, extra = {}) => {
-  const r = await sock.sendMessage('status@broadcast', { image: buf, caption: legenda }, { statusJidList: jids, ...extra });
+const enviarStatus = async (buf, legenda, jids, extra = {}, video = false) => {
+  const conteudo = video ? { video: buf, caption: legenda, mimetype: 'video/mp4' } : { image: buf, caption: legenda };
+  const r = await sock.sendMessage('status@broadcast', conteudo, { statusJidList: jids, ...extra });
   log(`status entregue ao servidor do WhatsApp (id ${r?.key?.id}, ${jids.length} conta(s)${extra.additionalAttributes ? ', ' + JSON.stringify(extra.additionalAttributes) : ''})`);
   return r;
 };
@@ -342,9 +343,10 @@ const VARIANTES_STATUS = {
 };
 async function postarStatusManual({ arquivo, legenda, todos, variante, para }) {
   const buf = readFileSync(arquivo);
+  const video = /\.mp4$/i.test(arquivo); // status em vídeo (até 60 s); o resto segue como imagem
   if (para?.length) { // teste: o próprio número + contas escolhidas (wa status-postar <arq> --para 55119...)
     if (!para.every((n) => /^\d{10,15}$/.test(n))) throw new Error('--para: use só números com DDI, ex.: 5511999999999');
-    return enviarStatus(buf, legenda || 'TESTE P', [meuJid(), ...para.map((n) => `${n}@s.whatsapp.net`)]);
+    return enviarStatus(buf, legenda || 'TESTE P', [meuJid(), ...para.map((n) => `${n}@s.whatsapp.net`)], {}, video);
   }
   if (variante) {
     const v = VARIANTES_STATUS[variante];
@@ -354,7 +356,7 @@ async function postarStatusManual({ arquivo, legenda, todos, variante, para }) {
     return enviarStatus(buf, `TESTE ${variante}`, jids, extra);
   }
   const jids = todos ? audienciaDoBanco(db, lerConfigStatus() || AUDIENCIA_PADRAO, meuJid()) : [meuJid()];
-  await enviarStatus(buf, legenda || undefined, jids);
+  await enviarStatus(buf, legenda || undefined, jids, {}, video);
 }
 let conferindoStatus = false;
 async function conferirStatus() {
