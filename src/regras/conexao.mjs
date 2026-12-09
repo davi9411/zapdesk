@@ -3,7 +3,7 @@
 export const LIMITES = {
   presoMin: 3,        // mensagem em "enviando"
   desconectadoMin: 5, // sem conexão
-  silencioMin: 60,    // sem receber mensagem de ninguém (o eco dos nossos envios não conta), em horário comercial
+  silencioMin: 120,   // sem receber mensagem de ninguém (o eco dos nossos envios não conta), em horário comercial
   carenciaMin: 10,    // depois de reiniciar, tempo para voltar antes de avisar
   repetirMin: 60,     // novo reinício e lembrete enquanto continuar fora
 };
