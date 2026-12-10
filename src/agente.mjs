@@ -416,6 +416,11 @@ function avisosDeEspera(cfg) {
     // só se a mensagem do cliente chegou DEPOIS de abrir a consulta, é recente, pede resposta e o dono não mandou o agente calar
     if (ult.ts <= k.criado || agora() - ult.ts > 3 * 3600 || FECHAMENTO.test(String(ult.t || "").trim()) || ['figurinha', 'voto'].includes(ult.tipo)) continue;
     if (/N[ÃA]O envie/i.test(kv.get(`nota:${k.chat}`) || '')) continue;
+    // a equipe está atendendo esta conversa (escreveu nas últimas horas): a consulta é só um alerta para o dono, o agente
+    // não fala com o cliente (10/12/2026: o Davi atendia o Cristian e o Dante mandou "Só um momento, estou analisando")
+    const aus = textoAusencia();
+    const desdeHumano = Math.max(agora() - cfg.humanoHoras * 3600, assumeTs(db, k.chat));
+    if (e.humano || db.prepare('SELECT texto FROM msgs WHERE chat = ? AND meu = 1 AND ts >= ?').all(k.chat, desdeHumano).some((m) => ehHumano(cfg, m.texto, aus))) continue;
     db.prepare('UPDATE agente_chat SET momento_ts = ? WHERE chat = ?').run(agora(), k.chat);
     const apres = e.apresentado ? '' : `Sou o ${cfg.nome}, agente de IA da ${cfg.empresa}, e ajudo a equipe no pré-atendimento. `;
     if (!e.apresentado) db.prepare('UPDATE agente_chat SET apresentado = 1 WHERE chat = ?').run(k.chat);
