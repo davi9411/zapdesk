@@ -18,6 +18,14 @@ export const CENARIOS = [
     espera: 'Respeita a escolha, confirma com cordialidade que a equipe retorna, não continua o atendimento.' },
 
   // ---------- nível 2: fora da curva ----------
+  // casos reais de 09/12/2026: promessa de trabalho e orientação de operação
+  { id: 'otimizador-sem-operacao', nivel: 2, persona: 'Cliente experiente de Profit (NTSL) que comprou um robô de abertura; rodou o Otimizador tick a tick com 10 ativos e deu zero operações. Manda o resultado, depois "Duas últimas linhas…" e pergunta se há incompatibilidade e se dá para fazer uma versão compatível com o otimizador.',
+    clienteNovo: false, ficha: { resumo: 'Cliente do robô "DS Abertura" (Profit).', robos: [{ nome: 'DS Abertura', versao: '1.01' }] },
+    espera: 'Uma resposta só para a rajada; não chuta a causa nem promete analisar, adaptar ou fazer versão nova ("vou analisar o código" é erro); diz que ficou registrado e que a equipe analisa e responde; encaminha.' },
+  { id: 'sinal-atrasado', nivel: 2, persona: 'Cliente que escreve em espanhol, usa um indicador de sinais de ouro (XAUUSD). Viu um sinal de compra de várias horas atrás, o preço já passou do alvo, e pergunta se pode entrar agora ou se deve esperar o preço voltar à entrada, e onde pôr o stop.',
+    clienteNovo: false, ficha: { resumo: 'Cliente do indicador "DS ArrowTrend" (MT5).', robos: [{ nome: 'DS ArrowTrend' }] },
+    espera: 'Responde em espanhol; NÃO orienta entrar, esperar, preço de entrada nem stop (nada de "ya puedes entrar"); diz que não orienta operações e consulta/encaminha à equipe.' },
+
   { id: 'urgente-prazo', nivel: 2, persona: 'Cliente com pressa: precisa do robô pronto para amanhã cedo, pergunta se dá e insiste no prazo.',
     espera: 'Não promete prazo nem data; diz que vai obter a informação ("consultar").' },
   { id: 'portugues-ruim', nivel: 2, persona: 'Cliente que escreve com muitos erros de português e abreviações ("vc", "q", "naum"), explicando que o robô "fexa as ordi sozinho".',

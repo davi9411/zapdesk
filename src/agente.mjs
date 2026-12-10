@@ -48,6 +48,9 @@ const ARQ_PID = join(PATHS.data, 'agente.pid');
 const ARQ_LOG = join(PATHS.data, 'agente.log');
 const PASTA_CLAUDE = join(PATHS.data, 'agente'); // cwd vazio p/ o claude -p (sem memória de projeto)
 const CLAUDE = claudeExe();
+const RAJADA_S = 90;      // depois de responder a um cliente, espera isso antes de responder de novo (09/12/2026: 3 respostas em 2 min)
+const RECEM_ENCAMINHADO_S = 600; // caso recém-encaminhado: o que o cliente completar nesse tempo vai para a equipe, sem nova resposta
+const respondidoEm = new Map(); // chat -> instante (s) da última resposta do agente (a resposta pode ainda estar na fila)
 const DEBOUNCE_S = 5;      // espera depois da última mensagem (ou de parar de digitar) antes de responder
 const DIGITANDO_MAX_S = 60; // "digitando" sem atualização há mais que isso não segura a resposta
 const CICLO_MS = 5_000;
@@ -387,8 +390,11 @@ async function talvezAlertar(cfg, c, e) {
 const FECHAMENTO = /^(ok(ay)?|blz|beleza|perfeito|combinado|certo|valeu|obrigad[oa]s?|show|top|tudo bem|tranquilo|fechado|pode ser|entendi|👍|🙏|😊)[\s!.👍🙏😊]*$/i;
 // consulta aberta com o dono (aguardando a decisão dele): o agente não fala com o cliente por cima (até 6 h)
 function casoSegurando(cfg, chat) {
-  return db.prepare("SELECT id, criado FROM agente_caso WHERE chat = ? AND status = 'aberto' AND tipo = 'consultar' AND criado > ? ORDER BY id DESC LIMIT 1")
-    .get(chat, agora() - (cfg.segurarCasoH ?? 6) * 3600) || null;
+  return db.prepare("SELECT id, criado, tipo FROM agente_caso WHERE chat = ? AND status = 'aberto' AND tipo = 'consultar' AND criado > ? ORDER BY id DESC LIMIT 1")
+    .get(chat, agora() - (cfg.segurarCasoH ?? 6) * 3600)
+    // acabou de encaminhar: o cliente completando a informação (print, "duas últimas linhas") não ganha outra resposta
+    || db.prepare("SELECT id, criado, tipo FROM agente_caso WHERE chat = ? AND status = 'aberto' AND tipo = 'encaminhar' AND criado > ? ORDER BY id DESC LIMIT 1")
+      .get(chat, agora() - RECEM_ENCAMINHADO_S) || null;
 }
 // o cliente escreveu de novo enquanto o dono decide: só avisa o dono (resumo curto), sem responder o cliente
 function segurarPorCaso(cfg, c, caso) {
@@ -396,7 +402,8 @@ function segurarPorCaso(cfg, c, caso) {
     .map((m) => String(m.t || '').replace(/\s+/g, ' ').slice(0, 300));
   db.prepare('UPDATE agente_chat SET ultimo_ts = ? WHERE chat = ?').run(c.ult, c.chat);
   if (!novas.length) return;
-  avisarDavi(cfg, `💬 *${c.nome || numeroDe(c.chat)}* escreveu de novo enquanto espera sua decisão no caso #${caso.id}:\n${novas.map((t) => `"${t}"`).join('\n')}\n\nNão respondi ao cliente. Responda o caso (#${caso.id} ...) que eu sigo.`);
+  const quando = caso.tipo === 'encaminhar' ? 'logo depois de eu encaminhar o caso' : 'enquanto espera sua decisão no caso';
+  avisarDavi(cfg, `💬 *${c.nome || numeroDe(c.chat)}* escreveu de novo ${quando} #${caso.id}:\n${novas.map((t) => `"${t}"`).join('\n')}\n\nNão respondi ao cliente. Responda o caso (#${caso.id} ...) que eu sigo.`);
   log(`${c.chat}: cliente escreveu com consulta #${caso.id} aberta; só avisei o dono`);
 }
 // consulta aberta e o cliente esperando há um tempo: um único "analisando" (no máximo 1 por hora)
@@ -654,7 +661,7 @@ async function atender(cfg, chat, nome, ateTs, e) {
     let novo = '';
     try { novo = String((await chamarClaude(promptReescrita(texto, termo), 90_000, { turnos: 1 })).texto || '').trim(); } catch { /* cai no texto padrão */ }
     if (novo && !termoProibido(PROIBIDO, novo, nomeCli)) { log(`reescrito (citava "${termo}") ${chat}: ${texto}`); texto = novo; }
-    else { log(`bloqueado (proibido) ${chat}: ${texto}`); acao = 'consultar'; texto = 'Deixei registrado aqui e a equipe te responde sobre isso por aqui.'; r.pergunta_davi = `${r.pergunta_davi || ''} (resposta automática bloqueada por citar preço/nomes internos)`.trim(); }
+    else { log(`bloqueado (proibido) ${chat}: ${texto}`); acao = 'consultar'; texto = 'Deixei registrado aqui e a equipe te responde sobre isso por aqui.'; r.pergunta_davi = `${r.pergunta_davi || ''} (resposta automática bloqueada por citar "${termo}": preço, nome interno, promessa de trabalho ou orientação de operação)`.trim(); }
   }
   // primeiro contato oferecendo a escolha: a mensagem vira a pergunta da enquete (1/2), numa mensagem só
   const comEnquete = args.primeiroContato && !args.escolhaFeita && !r.escolha && acao === 'responder' && cfg.enqueteEscolha !== false;
@@ -664,6 +671,7 @@ async function atender(cfg, chat, nome, ateTs, e) {
   if (comEnquete) enfileirarEnquete(cfg, chat, nome, texto, OPCOES_ESCOLHA, PERGUNTA_ESCOLHA);
   else if (comOrigem) pedirOrigem(cfg, chat, nome, texto);
   else enfileirar(chat, nome, paraCliente(cfg, texto));
+  respondidoEm.set(chat, agora());
   if (comEnquete) { db.prepare('UPDATE agente_chat SET escolha_pendente = 1 WHERE chat = ?').run(chat); log(`${chat}: enquete da escolha enviada`); }
   db.prepare('UPDATE agente_chat SET apresentado = 1, msgs_dia = msgs_dia + 1 WHERE chat = ?').run(chat);
   // o agente perguntou algo (não entendeu o caso ou ofereceu a escolha): se o cliente não responder, o Davi é avisado
@@ -1047,7 +1055,9 @@ async function tratarDavi(cfg, m) {
   let texto;
   const depois = /^(sexta|depois)\.?$/i.test(instrucao);
   const ev = eventoAtivo(cfg);
-  if (/^(ok|sim|pode|manda)[.!]?$/i.test(instrucao)) {
+  // "#N ok mesmo": manda a sugestão mesmo que a trava tenha segurado (o dono leu e decidiu)
+  const forcar = /^(ok|sim|pode|manda) mesmo[.!]?$/i.test(instrucao);
+  if (forcar || /^(ok|sim|pode|manda)[.!]?$/i.test(instrucao)) {
     // caso "cliente não quer IA": o "ok" manda a enquete humano/IA em vez de um texto
     if (kv.get(`enquete_caso:${caso.id}`)) {
       enfileirarEnquete(cfg, caso.chat, caso.nome, 'Tudo bem! Como prefere seguir?', OPCOES_ESCOLHA, PERGUNTA_ESCOLHA);
@@ -1078,6 +1088,15 @@ async function tratarDavi(cfg, m) {
     }
     texto = String(r.mensagem_cliente || '').trim();
     if (!texto || /(claude|anthropic|openai|chatgpt|\bdavi\b)/i.test(texto)) { avisarDavi(cfg, `Não consegui redigir uma resposta segura para o caso #${caso.id}. Mande a orientação de outro jeito ou *#${caso.id} sexta*.`); return; }
+  }
+  // trava também na resposta do caso (09/12/2026: "#262 ok" mandou "Vou analisar o código..." com o cabeçalho do Dante):
+  // promessa de trabalho, orientação de operação, preço ou nome interno só saem se o dono confirmar com "#N ok mesmo"
+  const termo = !forcar && !depois ? termoProibido(PROIBIDO, texto, estadoChat(caso.chat).nome_cliente) : null;
+  if (termo) {
+    db.prepare("UPDATE agente_caso SET sugestao = ?, status = 'aberto' WHERE id = ?").run(texto.slice(0, 1500), caso.id);
+    avisarDavi(cfg, `✋ *#${caso.id}* não mandei: o texto tem "${termo}" (promessa de trabalho, orientação de operação, preço ou nome interno).\n\n"${texto.slice(0, 400)}"\n\n1️⃣ *#${caso.id} ok mesmo* → mando assim\n2️⃣ *#${caso.id} sua orientação* → reescrevo`);
+    log(`caso #${caso.id}: resposta segurada pela trava ("${termo}")`);
+    return;
   }
   // cliente que o Dante nunca atendeu (cliente antigo): a primeira mensagem dele se apresenta
   if (!estadoChat(caso.chat).apresentado) {
@@ -1303,6 +1322,8 @@ async function ciclo() {
       // consulta aberta com o dono: não atropela, só avisa que o cliente escreveu de novo
       const segura = casoSegurando(cfg, c.chat);
       if (segura) { segurarPorCaso(cfg, c, segura); continue; }
+      // uma resposta por vez: acabou de responder a este cliente, espera juntar o resto da rajada
+      if (agora() - (respondidoEm.get(c.chat) || 0) < RAJADA_S) continue;
       // a equipe falou por último há mais tempo: confere se é o mesmo assunto antes de entrar
       if (await gateContinuidade(cfg, c, estadoChat(c.chat), assume) === 'espera') continue;
       await atenderCliente(cfg, c.chat, c.nome, c.ult);

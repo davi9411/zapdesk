@@ -108,3 +108,22 @@ test('termoProibido ignora o nome do cliente e acha o termo para a reescrita', (
   assert.match(p, /sem usar a expressão "sócios"/);
   assert.match(p, /<<<MENSAGEM/);
 });
+
+test('trava: promessa de trabalho e orientação de operação (casos de 09/12/2026)', () => {
+  // Gladson: promessa de analisar/adaptar o código
+  assert.ok(trava.test('Vou analisar o código e ver como adaptar a entrada para que rode no otimizador. Te retorno por aqui com o que encontrar.'));
+  assert.ok(trava.test('Vamos ajustar o robô para rodar no backtest.'));
+  assert.ok(trava.test('Te retorno com o que encontrar.'));
+  // clickshop: orientação de entrar num sinal antigo, ao preço do momento
+  assert.ok(trava.test('No hace falta esperar a que el precio vuelva. Ahí ya puedes entrar, al precio que esté en ese momento.'));
+  assert.ok(trava.test('Não precisa esperar, já pode entrar ao preço que estiver.'));
+  assert.ok(trava.test('Puedes entrar ahora.'));
+  // suporte normal continua passando
+  for (const ok of [
+    'Estou obtendo essa informação e te retorno por aqui.',
+    'Deixei registrado; a equipe analisa e te responde por aqui.',
+    'Você pode entrar em Ferramentas > Opções > Expert Advisors e marcar a opção.',
+    'Vamos conferir: o botão Algo Trading no topo está verde?',
+    'A equipe vai analisar o caso do seu robô e te responde por aqui.',
+  ]) assert.equal(trava.test(ok), false, ok);
+});
